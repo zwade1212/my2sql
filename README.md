@@ -115,6 +115,33 @@ default false, this is, use changed columns to build set part, use primary/uniqu
 2sql：生成原始sql，rollback：生成回滚sql，stats：只统计DML、事务信息
 ```
 
+-ssl-mode
+```
+SSL连接模式，可选参数：
+- skip-verify: 使用SSL连接但不验证证书（适用于自签名证书，如Azure MySQL、阿里云RDS）
+- verify-ca: 验证CA证书
+- required: 强制使用SSL连接
+- preferred: 优先使用SSL连接
+- disabled: 禁用SSL连接
+
+当MySQL服务器开启了 require_secure_transport=ON 时，必须设置此参数
+```
+
+-ssl-ca
+```
+CA证书文件路径，用于验证服务器证书
+```
+
+-ssl-cert
+```
+客户端证书文件路径，用于双向SSL认证
+```
+
+-ssl-key
+```
+客户端密钥文件路径，用于双向SSL认证
+```
+
 
 
 
@@ -187,6 +214,32 @@ default false, this is, use changed columns to build set part, use primary/uniqu
 ```
 #伪装成从库解析binlog
 ./my2sql  -user root -password xxxx -host 127.0.0.1   -port 3306 -mode repl  -work-type 2sql  -start-file mysql-bin.011259  -start-pos 4   -output-toScreen 
+```
+
+### 使用SSL连接MySQL（如Azure MySQL、阿里云RDS等开启require_secure_transport的场景）
+```
+# Azure MySQL使用SSL连接（跳过证书验证）
+./my2sql -user common_admin -password 'your_password' \
+  -host app-sa-prd-global-common-001.mysql.database.azure.com \
+  -port 3306 -mode repl -work-type stats \
+  -start-datetime "2026-05-11 08:00:00" -stop-datetime "2026-05-11 09:00:00" \
+  -ssl-mode skip-verify \
+  -output-dir ./output
+
+# 使用CA证书验证SSL连接
+./my2sql -user root -password xxxx -host mysql-host -port 3306 \
+  -mode repl -work-type 2sql \
+  -ssl-mode verify-ca -ssl-ca /path/to/ca.pem \
+  -start-datetime "2026-01-01 00:00:00" -stop-datetime "2026-01-01 12:00:00" \
+  -output-dir ./output
+
+# 双向SSL认证（使用客户端证书和密钥）
+./my2sql -user root -password xxxx -host mysql-host -port 3306 \
+  -mode repl -work-type rollback \
+  -ssl-mode verify-ca -ssl-ca /path/to/ca.pem \
+  -ssl-cert /path/to/client-cert.pem -ssl-key /path/to/client-key.pem \
+  -start-file mysql-bin.000001 -start-pos 4 \
+  -output-dir ./output
 ```
 
 # 下载二进制版本

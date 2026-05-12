@@ -2,7 +2,10 @@ package base
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"fmt"
+	"os"
 	"strings"
 	
 	"github.com/siddontang/go-log/log"
@@ -27,7 +30,48 @@ func ParserAllBinEventsFromRepl(cfg *ConfCmd) {
 	log.Info("finish getting binlog from mysql")
 }
 
+func getReplTLSConfig(cfg *ConfCmd) (*tls.Config, error) {
+	if cfg.SslMode == "" || cfg.SslMode == "disabled" {
+		return nil, nil
+	}
+
+	tlsConfig := &tls.Config{}
+	switch cfg.SslMode {
+	case "skip-verify":
+		tlsConfig.InsecureSkipVerify = true
+	case "verify-ca", "required", "preferred":
+		tlsConfig.ServerName = cfg.Host
+	default:
+		return nil, nil
+	}
+
+	if cfg.SslCa != "" {
+		caCert, err := os.ReadFile(cfg.SslCa)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read CA certificate: %v", err)
+		}
+		caCertPool := x509.NewCertPool()
+		caCertPool.AppendCertsFromPEM(caCert)
+		tlsConfig.RootCAs = caCertPool
+	}
+
+	if cfg.SslCert != "" && cfg.SslKey != "" {
+		clientCert, err := tls.LoadX509KeyPair(cfg.SslCert, cfg.SslKey)
+		if err != nil {
+			return nil, fmt.Errorf("failed to load client certificate: %v", err)
+		}
+		tlsConfig.Certificates = []tls.Certificate{clientCert}
+	}
+
+	return tlsConfig, nil
+}
+
 func NewReplBinlogStreamer(cfg *ConfCmd) *replication.BinlogStreamer {
+	tlsConfig, err := getReplTLSConfig(cfg)
+	if err != nil {
+		log.Fatalf(fmt.Sprintf("error setup TLS for replication: %v", err))
+	}
+
 	replCfg := replication.BinlogSyncerConfig{
 		ServerID:                uint32(cfg.ServerId),
 		Flavor:                  cfg.MysqlType,
@@ -38,8 +82,9 @@ func NewReplBinlogStreamer(cfg *ConfCmd) *replication.BinlogStreamer {
 		Charset:                 "utf8",
 		SemiSyncEnabled:         false,
 		TimestampStringLocation: GBinlogTimeLocation,
-		ParseTime:               false, //donot parse mysql datetime/time column into go time structure, take it as string
-		UseDecimal:              false, // sqlbuilder not support decimal type
+		ParseTime:               false,
+		UseDecimal:              false,
+		TLSConfig:               tlsConfig,
 	}
 
 	replSyncer := replication.NewBinlogSyncer(replCfg)

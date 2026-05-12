@@ -81,6 +81,11 @@ type ConfCmd struct {
 	Passwd   string
 	ServerId uint
 
+	SslMode     string
+	SslCa       string
+	SslCert     string
+	SslKey      string
+
 	Databases    []string
 	Tables       []string
 	//DatabaseRegs []*regexp.Regexp
@@ -191,6 +196,11 @@ func (this *ConfCmd) ParseCmdOptions() {
 	flag.StringVar(&this.User, "user", "", "mysql user. ")
 	flag.StringVar(&this.Passwd, "password", "", "mysql user password.")
 	flag.UintVar(&this.ServerId, "server-id", 1113306, "this program replicates from mysql as slave to read binlogs. Must set this server id unique from other slaves, default 1113306")
+
+	flag.StringVar(&this.SslMode, "ssl-mode", "", "ssl mode for mysql connection. Options: skip-verify, verify-ca, preferred, required, disabled. If your MySQL server has require_secure_transport=ON, set this to skip-verify")
+	flag.StringVar(&this.SslCa, "ssl-ca", "", "path to ca certificate file for ssl connection")
+	flag.StringVar(&this.SslCert, "ssl-cert", "", "path to client certificate file for ssl connection")
+	flag.StringVar(&this.SslKey, "ssl-key", "", "path to client key file for ssl connection")
 
 	flag.StringVar(&dbs, "databases", "", "only parse these databases, comma seperated, default all.")
 	flag.StringVar(&tbs, "tables", "", "only parse these tables, comma seperated, DONOT prefix with schema, default all.")
@@ -559,6 +569,10 @@ func (this *ConfCmd) CloseChan() {
 }
 
 func (this *ConfCmd) CreateDB() {
+	err := SetupMysqlTLS(this)
+	if err != nil {
+		log.Fatalf("Setup TLS failed %v", err)
+	}
 	url := GetMysqlUrl(this)
 	db, err := CreateMysqlCon(url)
 	if err != nil {

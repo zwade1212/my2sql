@@ -1,13 +1,16 @@
 package base
 
 import (
+	"crypto/tls"
+	"crypto/x509"
 	"database/sql"
 	"fmt"
+	"os"
 	"strings"
 	"github.com/juju/errors"
 	"github.com/siddontang/go-log/log"
 	toolkits "my2sql/toolkits"
-	_ "github.com/go-sql-driver/mysql"
+	"github.com/go-sql-driver/mysql"
 )
 
 const (
@@ -70,11 +73,58 @@ type table struct {
 	indexColumns map[string][]*column
 }
 
+func SetupMysqlTLS(cfg *ConfCmd) error {
+	if cfg.SslMode == "" {
+		return nil
+	}
+
+	tlsConfig := &tls.Config{}
+	switch cfg.SslMode {
+	case "skip-verify":
+		tlsConfig.InsecureSkipVerify = true
+	case "verify-ca", "required", "preferred":
+		tlsConfig.InsecureSkipVerify = false
+	default:
+		return nil
+	}
+
+	if cfg.SslCa != "" {
+		caCert, err := os.ReadFile(cfg.SslCa)
+		if err != nil {
+			return fmt.Errorf("failed to read CA certificate: %v", err)
+		}
+		caCertPool := x509.NewCertPool()
+		caCertPool.AppendCertsFromPEM(caCert)
+		tlsConfig.RootCAs = caCertPool
+	}
+
+	if cfg.SslCert != "" && cfg.SslKey != "" {
+		clientCert, err := tls.LoadX509KeyPair(cfg.SslCert, cfg.SslKey)
+		if err != nil {
+			return fmt.Errorf("failed to load client certificate: %v", err)
+		}
+		tlsConfig.Certificates = []tls.Certificate{clientCert}
+	}
+
+	mysql.RegisterTLSConfig("custom", tlsConfig)
+	return nil
+}
+
 func GetMysqlUrl(cfg *ConfCmd) string {
 	var urlStr string
+	tlsParam := ""
+	if cfg.SslMode != "" && cfg.SslMode != "disabled" {
+		if cfg.SslMode == "skip-verify" {
+			tlsParam = "&tls=skip-verify"
+		} else if cfg.SslCa != "" || cfg.SslCert != "" {
+			tlsParam = "&tls=custom"
+		} else {
+			tlsParam = "&tls=true"
+		}
+	}
 	urlStr = fmt.Sprintf(
-			"%s:%s@tcp(%s:%d)/?autocommit=true&charset=utf8mb4,utf8,latin1&loc=Local&parseTime=true",
-			cfg.User, cfg.Passwd, cfg.Host, cfg.Port)
+			"%s:%s@tcp(%s:%d)/?autocommit=true&charset=utf8mb4,utf8,latin1&loc=Local&parseTime=true%s",
+			cfg.User, cfg.Passwd, cfg.Host, cfg.Port, tlsParam)
 	return urlStr
 
 }
